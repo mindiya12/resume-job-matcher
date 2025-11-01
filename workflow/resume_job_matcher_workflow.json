@@ -1,0 +1,385 @@
+{
+  "name": "resume_job_matcher_workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Upload Resume (PDF)",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "resume",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Find Jobs for Me"
+        }
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "id": "27e63095-51f9-406d-9a01-cb78b753c1d8",
+      "name": "On form submission",
+      "webhookId": "a44f24d8-dedc-44b1-9109-6705eacb1a09"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "resume",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        144,
+        -176
+      ],
+      "id": "1d68dbce-cfd9-47ac-a7e8-3d0a01ca31b7",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if we have input data\nif (!$input.first() || !$input.first().json) {\n  throw new Error('No input data received. Check the Extract from File node.');\n}\n\n// Get the extracted text from different possible locations\nlet resumeText = null;\n\n// Try different data paths (n8n stores it in different places)\nif ($input.first().json.data) {\n  resumeText = $input.first().json.data;\n} else if ($input.first().json.text) {\n  resumeText = $input.first().json.text;\n} else if ($input.first().json.content) {\n  resumeText = $input.first().json.content;\n}\n\n// If still no text found, throw helpful error\nif (!resumeText || typeof resumeText !== 'string') {\n  throw new Error('Could not extract text from PDF. Make sure the PDF contains readable text (not scanned images). Found data: ' + JSON.stringify($input.first().json).substring(0, 200));\n}\n\n// Clean the text\nconst cleanedText = resumeText\n  .replace(/\\s+/g, ' ')\n  .trim()\n  .substring(0, 15000); // Limit to 15k chars for API\n\nreturn [{\n  json: {\n    resumeText: cleanedText,\n    extractedAt: new Date().toISOString(),\n    characterCount: cleanedText.length\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        64
+      ],
+      "id": "76e06489-b6b2-4027-aafe-275b7cc4832f",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-2.5-flash",
+          "mode": "list",
+          "cachedResultName": "models/gemini-2.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=Analyze this resume and extract job search information.\n\nRESUME TEXT:\n{{ $json.resumeText }}\n\nExtract:\n1. PRIMARY_ROLE: Best LinkedIn job title (e.g., \"Software Engineer\", \"Data Analyst\", \"DevOps Engineer\", \"QA Engineer\", \"Frontend Developer\", \"Backend Developer\", \"Full Stack Developer\", \"SRE\", \"Data Scientist\", \"ML Engineer\", \"Product Manager\", \"Intern\")\n2. SKILLS: Top 5 technical skills only\n3. EXPERIENCE_LEVEL: fresh/junior/mid/senior/intern\n4. SEARCH_QUERY: Optimized LinkedIn search string (role + location)\n\nFor students/fresh graduates, suggest intern or entry-level roles.\n\nReturn ONLY this JSON (no markdown):\n{\n  \"primary_role\": \"Most Relevant Job Title\",\n  \"skills\": [\"skill1\", \"skill2\", \"skill3\", \"skill4\", \"skill5\"],\n  \"experience_level\": \"fresh/junior/mid/senior/intern\",\n  \"search_query\": \"Software Engineer Sri Lanka\"\n}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        352,
+        -48
+      ],
+      "id": "7c404ad9-690d-4dc3-bc11-d7b9dea039d3",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "TXa6hQmv0JE3MQiU",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "jobs",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1184,
+        208
+      ],
+      "id": "36ffd1bf-8f56-4237-ba4d-cfeb4350f95d",
+      "name": "Split Out1"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const itemData = $input.item.json;\n\n// Job data fields\nconst jobTitle = itemData.title || \"Position not specified\";\nconst company = itemData.company || \"Company not specified\";\nconst location = itemData.location || \"Remote\";\nconst description = itemData.description || \"No description\";\nconst applyLink = itemData.apply_link || \"#\";\nconst postedDate = itemData.posted_date || \"Recently posted\";\n\nreturn {\n  json: {\n    job_title: jobTitle,\n    company: company,\n    location: location,\n    job_description: description,\n    apply_link: applyLink,\n    posted_date: postedDate,\n    processed_at: new Date().toISOString()\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1408,
+        -80
+      ],
+      "id": "5ecf0912-a72b-45fa-b0c6-30934399d9c1",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "🎯 Your Job Matches Found!",
+        "completionMessage": "=<!DOCTYPE html>\n<html>\n<head>\n<style>\nbody {\n  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;\n  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);\n  margin: 0;\n  padding: 20px;\n}\n.container {\n  max-width: 900px;\n  margin: 0 auto;\n  background: white;\n  border-radius: 20px;\n  box-shadow: 0 20px 60px rgba(0,0,0,0.3);\n  padding: 40px;\n}\n.header {\n  text-align: center;\n  margin-bottom: 40px;\n}\n.header h1 {\n  color: #667eea;\n  font-size: 36px;\n  margin: 0 0 10px 0;\n}\n.header p {\n  color: #666;\n  font-size: 18px;\n}\n.job-card {\n  background: #f8f9fa;\n  border-left: 5px solid #667eea;\n  padding: 25px;\n  margin-bottom: 25px;\n  border-radius: 10px;\n  box-shadow: 0 3px 10px rgba(0,0,0,0.1);\n  transition: transform 0.3s ease;\n}\n.job-card:hover {\n  transform: translateY(-5px);\n  box-shadow: 0 5px 20px rgba(0,0,0,0.15);\n}\n.job-number {\n  display: inline-block;\n  background: #667eea;\n  color: white;\n  padding: 5px 15px;\n  border-radius: 20px;\n  font-size: 14px;\n  font-weight: bold;\n  margin-bottom: 10px;\n}\n.job-title {\n  color: #2d3748;\n  font-size: 24px;\n  font-weight: bold;\n  margin: 10px 0;\n}\n.job-meta {\n  color: #718096;\n  font-size: 14px;\n  margin: 10px 0;\n  line-height: 1.8;\n}\n.job-meta span {\n  display: inline-block;\n  margin-right: 20px;\n}\n.job-description {\n  color: #4a5568;\n  line-height: 1.6;\n  margin: 15px 0;\n}\n.apply-btn {\n  display: inline-block;\n  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);\n  color: white;\n  padding: 12px 30px;\n  border-radius: 25px;\n  text-decoration: none;\n  font-weight: bold;\n  margin: 15px 0;\n  transition: all 0.3s ease;\n}\n.apply-btn:hover {\n  transform: scale(1.05);\n  box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);\n}\n.interview-section {\n  background: #edf2f7;\n  padding: 20px;\n  border-radius: 10px;\n  margin-top: 15px;\n}\n.interview-section h3 {\n  color: #667eea;\n  margin-top: 0;\n}\n.interview-section pre {\n  white-space: pre-wrap;\n  color: #2d3748;\n  font-family: 'Segoe UI', sans-serif;\n  line-height: 1.6;\n}\n.footer {\n  text-align: center;\n  margin-top: 40px;\n  padding: 20px;\n  background: #edf2f7;\n  border-radius: 10px;\n}\n.footer p {\n  color: #4a5568;\n  margin: 5px 0;\n}\n</style>\n</head>\n<body>\n<div class=\"container\">\n  <div class=\"header\">\n    <h1>🎯 Your Job Matches Found!</h1>\n    <p>Your resume has been analyzed! Here are {{ $json.all_jobs.length }} matched jobs in Sri Lanka 🇱🇰</p>\n  </div>\n  \n  {{ $json.all_jobs.map((job, i) => `\n  <div class=\"job-card\">\n    <span class=\"job-number\">JOB #${i + 1}</span>\n    <h2 class=\"job-title\">${job.job_title}</h2>\n    \n    <div class=\"job-meta\">\n      <span>🏢 <strong>${job.company}</strong></span>\n      <span>📍 ${job.location}</span>\n      <span>📅 ${job.posted_date}</span>\n    </div>\n    \n    <p class=\"job-description\">${job.job_description}</p>\n    \n    <a href=\"${job.apply_link}\" target=\"_blank\" class=\"apply-btn\">\n      🔗 APPLY NOW\n    </a>\n    \n    <div class=\"interview-section\">\n      <h3>💼 Interview Preparation Questions:</h3>\n      <pre>${job.interview_questions}</pre>\n    </div>\n  </div>\n  `).join('') }}\n  \n  <div class=\"footer\">\n    <p><strong>💡 Pro Tips:</strong></p>\n    <p>✅ Click \"APPLY NOW\" buttons to see current job openings</p>\n    <p>✅ Prepare answers for the interview questions above</p>\n    <p>✅ Tailor your application to each company</p>\n    <p>🇱🇰 All jobs are in Sri Lanka | 🔄 Check TopJobs.lk and LinkedIn daily for new postings</p>\n  </div>\n</div>\n</body>\n</html>\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.3,
+      "position": [
+        1824,
+        -96
+      ],
+      "id": "4c13eb60-c554-4a1a-b9e0-dba4814d648f",
+      "name": "Form",
+      "webhookId": "08457716-3877-45ed-b1c9-8c3776950fd5"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.item.json;\nconst primaryRole = data.primary_role || \"Software Engineer\";\nconst experienceLevel = data.experience_level || \"junior\";\n\n// Build LinkedIn job search URL\nconst keywords = encodeURIComponent(primaryRole);\nconst location = encodeURIComponent(\"Sri Lanka\");\n\n// Date filter: r604800 = past week, r2592000 = past month\nconst dateFilter = \"r604800\"; // past week\n\n// Experience level mapping\nconst expLevelMap = {\n  \"intern\": \"&f_E=1\",      // Internship\n  \"fresh\": \"&f_E=2\",       // Entry level\n  \"junior\": \"&f_E=2,3\",    // Entry + Associate\n  \"mid\": \"&f_E=3,4\",       // Associate + Mid-Senior\n  \"senior\": \"&f_E=4,5,6\"   // Mid-Senior + Director + Executive\n};\n\nconst expFilter = expLevelMap[experienceLevel] || \"&f_E=2,3\";\n\n// Build complete URL\nconst linkedinURL = `https://www.linkedin.com/jobs/search/?keywords=${keywords}&location=${location}&f_TPR=${dateFilter}${expFilter}`;\n\nconsole.log('LinkedIn URL:', linkedinURL);\n\nreturn {\n  json: {\n    primary_role: primaryRole,\n    experience_level: experienceLevel,\n    linkedin_url: linkedinURL,\n    search_keywords: primaryRole\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        624,
+        224
+      ],
+      "id": "f1db57db-3fc0-41e5-926d-c3c030c1dc63",
+      "name": "built in linkedin scraper"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.linkedin_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent\t",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {}
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        752,
+        -144
+      ],
+      "id": "f2d0bdf5-73b4-41d7-a65a-6f09a700acaa",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "titles",
+              "cssSelector": ".base-search-card__title",
+              "returnArray": true
+            },
+            {
+              "key": "companies",
+              "cssSelector": ".base-search-card__subtitle",
+              "returnArray": true
+            },
+            {
+              "key": "locations",
+              "cssSelector": ".job-search-card__location",
+              "returnArray": true
+            },
+            {
+              "key": "links",
+              "cssSelector": "a.base-card__full-link",
+              "returnValue": "attribute",
+              "attribute": "href",
+              "returnArray": true
+            },
+            {
+              "key": "dates",
+              "cssSelector": ".job-search-card__listdate",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        928,
+        96
+      ],
+      "id": "b009400f-0586-445e-b016-23b546ff4de8",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const data = $input.item.json;\n\n// Get arrays from HTML extraction\nconst titles = data.titles || [];\nconst companies = data.companies || [];\nconst locations = data.locations || [];\nconst links = data.links || [];\nconst dates = data.dates || [];\n\nconsole.log('Extracted from HTML:');\nconsole.log('Titles:', titles.length);\nconsole.log('Companies:', companies.length);\nconsole.log('Locations:', locations.length);\nconsole.log('Links:', links.length);\n\n// If no data extracted, return fallback\nif (titles.length === 0) {\n  const primaryRole = $node[\"Build LinkedIn Search URL\"].json.primary_role || \"Software Engineer\";\n  \n  return {\n    json: {\n      searched_job_title: primaryRole,\n      jobs_found: 2,\n      jobs: [\n        {\n          title: primaryRole + \" - LinkedIn Search\",\n          company: \"Multiple Companies\",\n          location: \"Sri Lanka 🇱🇰\",\n          description: \"No jobs extracted from LinkedIn. LinkedIn may have blocked the request or changed their HTML structure. Try searching directly on LinkedIn or TopJobs.lk.\",\n          apply_link: \"https://lk.linkedin.com/jobs/search/?keywords=\" + encodeURIComponent(primaryRole) + \"&location=Sri%20Lanka\",\n          posted_date: \"Search manually\"\n        },\n        {\n          title: primaryRole,\n          company: \"Sri Lankan Tech Companies\",\n          location: \"Colombo, Sri Lanka 🇱🇰\",\n          description: \"Check TopJobs.lk for \" + primaryRole + \" positions from 99X, WSO2, Virtusa, hSenid, Dialog, Daraz, and 50+ Sri Lankan tech companies.\",\n          apply_link: \"https://www.topjobs.lk/jobs?keywords=\" + encodeURIComponent(primaryRole),\n          posted_date: \"Active\"\n        }\n      ]\n    }\n  };\n}\n\n// Combine arrays into job objects\nconst jobs = [];\nconst maxLength = Math.max(titles.length, companies.length, locations.length);\n\nfor (let i = 0; i < maxLength; i++) {\n  const title = (titles[i] || \"Position\").trim();\n  const company = (companies[i] || \"Company\").trim();\n  const location = (locations[i] || \"Sri Lanka\").trim();\n  let link = links[i] || \"\";\n  const date = (dates[i] || \"Recently\").trim();\n  \n  // Clean LinkedIn URL\n  if (link && !link.startsWith('http')) {\n    link = 'https://www.linkedin.com' + link;\n  }\n  // Remove tracking parameters\n  link = link.split('?')[0];\n  \n  jobs.push({\n    title: title,\n    company: company,\n    location: location + \" 🇱🇰\",\n    description: \"LinkedIn job posting. \" + title + \" at \" + company + \" in \" + location + \". Click apply link to view full job description and requirements.\",\n    apply_link: link || \"https://www.linkedin.com/jobs/\",\n    posted_date: date\n  });\n}\n\nconsole.log('Created', jobs.length, 'job objects');\n\nreturn {\n  json: {\n    searched_job_title: titles[0]?.split('-')[0]?.trim() || \"Jobs\",\n    jobs_found: jobs.length,\n    jobs: jobs.slice(0, 15) // Limit to 15 jobs\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -144
+      ],
+      "id": "1ea968c6-4412-4c0b-a1f6-a15c8823d348",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collect ALL jobs from all input items\nconst allJobs = [];\n\nconsole.log('Input items count:', $input.all().length);\n\n// Loop through every item\nfor (let i = 0; i < $input.all().length; i++) {\n  const item = $input.all()[i].json;\n  \n  console.log('Processing job', i + 1, ':', item.job_title);\n  \n  allJobs.push({\n    job_title: item.job_title,\n    company: item.company,\n    location: item.location,\n    job_description: item.job_description,\n    apply_link: item.apply_link,\n    posted_date: item.posted_date,\n    interview_questions: item.interview_questions,\n    processed_at: item.processed_at\n  });\n}\n\nconsole.log('✅ Total jobs aggregated:', allJobs.length);\n\n// Return SINGLE item with ALL jobs in an array\nreturn {\n  json: {\n    all_jobs: allJobs,\n    jobs_found: allJobs.length,\n    searched_job_title: allJobs[0]?.job_title || \"Jobs in Sri Lanka\"\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1696,
+        176
+      ],
+      "id": "09112641-6942-4976-9837-371979f8ec4d",
+      "name": "Code in JavaScript2"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "built in linkedin scraper",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript3": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "built in linkedin scraper": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Split Out1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d83a883a-61eb-4d14-b3da-759ca6bd9135",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "97da8915e848151fb8e4dcde96687514811234399f4704c8e834aee8bf03e384"
+  },
+  "id": "9cbJl8aKx9gEg07D",
+  "tags": []
+}
